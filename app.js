@@ -631,7 +631,8 @@ function markTerms(root, selfId) {
   const used = new Set([selfId]);
   let budget = 40;
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-    acceptNode: n => n.parentElement.closest('a,code,pre,h1,h2,h3,.term,mark') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
+    // 図（svg）の中の字には印を付けない（HTML の印は図の中では描かれず、その語が図から消えていた＝ガイド 04章の図の「下調べ」・2026-12-17）
+    acceptNode: n => n.parentElement.closest('a,code,pre,h1,h2,h3,.term,mark,svg') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT
   });
   const nodes = [];
   while (walker.nextNode()) nodes.push(walker.currentNode);
@@ -1537,8 +1538,9 @@ function viewSysmap() {
   ];
 }
 
-// ---------- 利用ガイドの図（全体地図・出口の分かれ道） ----------
-// 🔴 図は画面側で描く（原本 guide.json は本文だけを持つ。章が増えても図は壊れない）
+// ---------- 利用ガイドの図 ----------
+// 🔴 図の形（位置・色・矢印）だけを画面側で描く。図の中の字は中身（DATA.guide.figs・原本 entries/guide_figs.json）から受け取る。
+//    公開の画面の枠には字を置かない（2026-12-17 PO「ガイドを全部外部から見えないように」）。字が届かなければ図は出さない
 // 押すと章へ飛ぶ。色は画面の配色（CSS 変数）に合わせ、暗い配色でも読める
 function gEl(tag, attrs, ...kids) {
   const n = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -1548,29 +1550,16 @@ function gEl(tag, attrs, ...kids) {
 }
 function gText(x, y, t, cls) { const n = gEl('text', { x, y, class: cls || '' }); n.textContent = t; return n; }
 
-// 第1部＝4つの動きの輪／第2部＝社内の手順の流れ。chId は飛び先（無ければ押せない）
-function guideMapSvg(chapters) {
+// 上の輪（4つの箱）と下の列（6つの箱）。kw は飛び先の章の題の一部（無ければ押せない）
+function guideMapSvg(chapters, F) {
   const find = kw => (chapters.find(c => c.title.includes(kw)) || {}).id;
-  const ring = [
-    { t: '指示する', s: '4つを渡す', kw: '指示する' },
-    { t: '囲う', s: 'どこまで動くか', kw: '囲う' },
-    { t: '受け取る', s: '出口は3つ', kw: '受け取る ─ 出口' },
-    { t: '育てる', s: '地力が上がる', kw: '育てる' },
-  ];
-  const steps = [
-    { t: '標準の手順', kw: '実装の標準手順' },
-    { t: '画面で一緒に', kw: '画面で一緒に' },
-    { t: 'ログイン', kw: 'ログインと本人確認' },
-    { t: 'GitHub編', kw: 'GitHub編' },
-    { t: 'GAS編', kw: 'GAS編' },
-    { t: '困ったとき', kw: '困ったとき' },
-  ];
-  const svg = gEl('svg', { viewBox: '0 0 880 300', class: 'gd-map', role: 'img', 'aria-label': 'ガイドの全体地図' });
-  // 上の輪（第1部）は隙間が15pxあるので流れる矢印にする。下の手順の列は隙間が8pxしかなく
+  const ring = F.ring, steps = F.steps;
+  const svg = gEl('svg', { viewBox: '0 0 880 300', class: 'gd-map', role: 'img', 'aria-label': F.label });
+  // 上の輪は隙間が15pxあるので流れる矢印にする。下の列は隙間が8pxしかなく
   // 流れて見えるほどの余地が無いので、静止の矢印のまま（2026-09-22 PO「ほかの図も動かせるものは」への回答）
   const arRing = gArrowFlow(svg, 'gmk');
   const arSteps = gArrow(svg, 'gmk-map-steps');
-  svg.append(gText(14, 24, '第1部　使い方の姿勢 ─ この4つをくり返す', 'gm-h'));
+  svg.append(gText(14, 24, F.h1, 'gm-h'));
   const bw = 178, bh = 74, y0 = 40;
   ring.forEach((r, i) => {
     const x = 14 + i * (bw + 22);
@@ -1580,13 +1569,13 @@ function guideMapSvg(chapters) {
     g.append(gText(x + bw / 2, y0 + 31, r.t, 'gm-t'));
     g.append(gText(x + bw / 2, y0 + 53, r.s, 'gm-s'));
     svg.append(g);
-    if (i < 3) svg.append(gEl('line', { x1: x + bw + 3, y1: y0 + bh / 2, x2: x + bw + 18, y2: y0 + bh / 2, class: 'gm-flow', 'marker-end': arRing }));
+    if (i < ring.length - 1) svg.append(gEl('line', { x1: x + bw + 3, y1: y0 + bh / 2, x2: x + bw + 18, y2: y0 + bh / 2, class: 'gm-flow', 'marker-end': arRing }));
   });
-  // 「育てる」から「指示する」へ戻る輪
-  svg.append(gEl('path', { d: `M ${14 + 3 * (bw + 22) + bw / 2} ${y0 + bh + 4} v 16 H ${14 + bw / 2} v -16`, class: 'gm-flow', 'marker-end': arRing }));
-  svg.append(gText(440, y0 + bh + 34, '一周ごとに、次の指示が一段上がる', 'gm-s'));
+  // 4つめの箱から1つめの箱へ戻る輪
+  svg.append(gEl('path', { d: `M ${14 + (ring.length - 1) * (bw + 22) + bw / 2} ${y0 + bh + 4} v 16 H ${14 + bw / 2} v -16`, class: 'gm-flow', 'marker-end': arRing }));
+  svg.append(gText(440, y0 + bh + 34, F.loop, 'gm-s'));
 
-  svg.append(gText(14, 196, '第2部　社内の手順 ─ 作るときはこの順に', 'gm-h'));
+  svg.append(gText(14, 196, F.h2, 'gm-h'));
   const sw = 132, sh = 54, y1 = 212;
   steps.forEach((r, i) => {
     const x = 14 + i * (sw + 12);
@@ -1607,7 +1596,7 @@ function gArrow(svg, id) {
   return 'url(#' + id + ')';
 }
 
-// 共通:「流れる」矢印用（アクセント色・固定サイズ）。16章で確立した方式を他の図にも広げる（2026-09-22 PO）。
+// 共通:「流れる」矢印用（アクセント色・固定サイズ）。2026-09-22 PO で他の図にも広げた方式。
 // markerUnits=userSpaceOnUse で矢先を絶対サイズに固定するので、.gm-flow で線を太くしても矢先だけ崩れない
 function gArrowFlow(svg, id) {
   svg.append(gEl('defs', null, gEl('marker', { id, viewBox: '0 0 10 10', refX: '8.5', refY: '5', markerWidth: '11', markerHeight: '11', markerUnits: 'userSpaceOnUse', orient: 'auto' },
@@ -1615,68 +1604,51 @@ function gArrowFlow(svg, id) {
   return 'url(#' + id + ')';
 }
 
-// 09章 仕組みに組み込むとき＝判定を2つに分ける／任せる段階1〜4
-function guideStageSvg() {
-  const svg = gEl('svg', { viewBox: '0 0 880 300', class: 'gd-map gd-stage', role: 'img', 'aria-label': '判定の分け方と、任せる段階' });
+// 上に左右2つの箱／下に4つの段（番号つき）
+function guideStageSvg(F) {
+  const svg = gEl('svg', { viewBox: '0 0 880 300', class: 'gd-map gd-stage', role: 'img', 'aria-label': F.label });
   const ar = gArrowFlow(svg, 'gmk-stage');
-  svg.append(gText(14, 22, '判定を2つに分ける ─ 書けるものはプログラム、書けない機微はAIの案', 'gm-h'));
-  const boxes = [
-    { x: 14, w: 412, t: '機械で書ける判定', s: '規程内か／合計は合うか／上限を超えていないか', u: 'プログラムで書く（人がいなくても通してよい）', cls: 'gm-ok' },
-    { x: 454, w: 412, t: '機械では書けない機微', s: '趣旨に合うか／どの部署か／失礼でないか', u: 'AIが案を出す → 必ず人が確かめてから実行へ', cls: 'gm-q' },
-  ];
-  boxes.forEach(b => {
-    svg.append(gEl('rect', { x: b.x, y: 40, width: b.w, height: 96, rx: 14, class: 'gm-r ' + b.cls }));
-    svg.append(gText(b.x + b.w / 2, 68, b.t, 'gm-t'));
-    svg.append(gText(b.x + b.w / 2, 92, b.s, 'gm-s'));
-    svg.append(gText(b.x + b.w / 2, 118, b.u, 'gm-t3'));
+  svg.append(gText(14, 22, F.h, 'gm-h'));
+  const place = [{ x: 14, w: 412, cls: 'gm-ok' }, { x: 454, w: 412, cls: 'gm-q' }];
+  F.boxes.forEach((b, i) => {
+    const p = place[i];
+    svg.append(gEl('rect', { x: p.x, y: 40, width: p.w, height: 96, rx: 14, class: 'gm-r ' + p.cls }));
+    svg.append(gText(p.x + p.w / 2, 68, b.t, 'gm-t'));
+    svg.append(gText(p.x + p.w / 2, 92, b.s, 'gm-s'));
+    svg.append(gText(p.x + p.w / 2, 118, b.u, 'gm-t3'));
   });
-  svg.append(gText(14, 166, '任せる段階（上に進んでよいのは、書ける判定をプログラムに移せたときだけ）', 'gm-h gm-left'));
-  const st = [
-    { n: '1', t: '要約する・整える', p: '読んで承認' },
-    { n: '2', t: '案を作る', p: '案を確かめて確定' },
-    { n: '3', t: '機微に判定案', p: '確かめて決める' },
-    { n: '4', t: '全工程で判定案', p: '異常時の対応と確認' },
-  ];
+  svg.append(gText(14, 166, F.h2, 'gm-h gm-left'));
+  const st = F.steps;
   const w = 200, h = 66, y = 180;
   st.forEach((x, i) => {
     const bx = 14 + i * (w + 18);
     svg.append(gEl('rect', { x: bx, y, width: w, height: h, rx: 12, class: 'gm-r' }));
     svg.append(gEl('circle', { cx: bx + 24, cy: y + 24, r: 13, class: 'gm-badge gm-b1' }));
-    svg.append(gText(bx + 24, y + 29, x.n, 'gm-tag'));
+    svg.append(gText(bx + 24, y + 29, String(i + 1), 'gm-tag'));
     svg.append(gText(bx + 46, y + 29, x.t, 'gm-t2 gm-left'));
-    svg.append(gText(bx + 14, y + 52, '人：' + x.p, 'gm-s gm-left'));
-    if (i < 3) svg.append(gEl('line', { x1: bx + w + 2, y1: y + h / 2, x2: bx + w + 14, y2: y + h / 2, class: 'gm-flow', 'marker-end': ar }));
+    svg.append(gText(bx + 14, y + 52, F.who + x.p, 'gm-s gm-left'));
+    if (i < st.length - 1) svg.append(gEl('line', { x1: bx + w + 2, y1: y + h / 2, x2: bx + w + 14, y2: y + h / 2, class: 'gm-flow', 'marker-end': ar }));
   });
-  svg.append(gText(14, 278, '越えてはいけない線 ─ AIの判定案を、確かめずに実行へ流さない。書き込む権限も渡さない', 'gm-t3 gm-left'));
+  svg.append(gText(14, 278, F.foot, 'gm-t3 gm-left'));
   return svg;
 }
 
-// 11章 実装の標準手順（8段）
+// 階段の図（段を縦に、少しずつ右へずらして並べる。各段の右に短い注記）
 // 🔴 2段×4列の折り返しは、矢先だけ大きくして目立たせても短い線に矢先が乗って崩れて見えた（2026-09-22 PO 指摘）。
-//    実際に一段ずつ下がる階段（8段を縦に、少しずつ右へずらして並べる）に描き直す。
-//    箱を横いっぱいに広くしたので、各段の右側に短い注記（何を確かめるか）を書く余白ができる（PO「その方が注記も入れやすい」）
+//    実際に一段ずつ下がる階段に描き直す。箱を横いっぱいに広くしたので、各段の右側に注記を書く余白ができる
 // 🔴 段の間をまっすぐ結ぶ線は、次の箱がまだ描かれる前に描いていたため箱の裏に隠れ、矢先も見えなかった
 //    （2026-09-22 PO「矢も隠れたまま」）。箱を全部描いた**あと**に矢印だけを別の層で上から重ねる2パス方式にする。
 //    さらに、まっすぐな線では「階段」に見えないという指摘（PO 手描きの見本）を受け、箱の外側（左）を回り込んで
 //    次の箱へ刺さる曲線（フック状）にする。SVG のアニメーションは直線に限らず曲線パス（<path>）でも同じ
 //    stroke-dasharray/stroke-dashoffset で流せるため、L字・曲線化に技術的な制約はない。
-function guideStepsSvg() {
-  const steps = [
-    ['判定の仕方を決める', '確かめ方が決まらないなら、まだ仕組みにしない'],
-    ['目的と完成の形', '前提の一覧を出し、推測した行を人が確かめる'],
-    ['全体の地図', '書き込む人が2人以上いたら、そこが事故の場所'],
-    ['置き場と守り', '公開の場所に、実データを置かない'],
-    ['小さく作って確かめる', '部品の合格でなく、実際の画面・データで通す'],
-    ['反映前の4点', '合格条件／バックアップ／戻す手順／作業時間帯'],
-    ['画面で一緒に進める', '手順書を渡して終わりにしない'],
-    ['記録に残す', '次に触る人（と次のAI）へ残す'],
-  ];
-  const svg = gEl('svg', { viewBox: '0 0 880 588', class: 'gd-map gd-steps', role: 'img', 'aria-label': '実装の標準手順（階段状・8段）' });
+function guideStepsSvg(F) {
+  const steps = F.steps;
+  const svg = gEl('svg', { viewBox: '0 0 880 588', class: 'gd-map gd-steps', role: 'img', 'aria-label': F.label });
   // 矢先は絶対サイズに固定（markerUnits=userSpaceOnUse）。線の太さを変えても崩れない
   svg.append(gEl('defs', null, gEl('marker', { id: 'gmk-steps', viewBox: '0 0 10 10', refX: '8.5', refY: '5', markerWidth: '13', markerHeight: '13', markerUnits: 'userSpaceOnUse', orient: 'auto' },
     gEl('path', { d: 'M0,0 L10,5 L0,10 z', class: 'gm-ar-steps' }))));
   const ar = 'url(#gmk-steps)';
-  svg.append(gText(14, 22, '作るときは、この順に進む（飛ばすと、あとで戻ることになる）', 'gm-h'));
+  svg.append(gText(14, 22, F.h, 'gm-h'));
   const barW = 650, barH = 50, rowH = 68, indent = 20, top = 44, baseX = 60, loopOut = 50;
   const pos = i => ({ x: baseX + i * indent, y: top + i * rowH });
   // 1パス目: 箱・バッジ・文字を全部描く
@@ -1700,38 +1672,30 @@ function guideStepsSvg() {
   return svg;
 }
 
-// 13章 ログインと本人確認＝本物と偽物の見分け
-function guideLoginSvg() {
-  const svg = gEl('svg', { viewBox: '0 0 880 230', class: 'gd-map gd-login', role: 'img', 'aria-label': '本物のログインと偽物の見分け方' });
-  svg.append(gText(14, 22, 'パスワードを入れてよいのは、アドレスが accounts.google.com のときだけ', 'gm-h'));
-  const cards = [
-    { x: 14, cls: 'gm-ok', tag: '○', t: '本物', ss: ['Google の窓が別に開く', 'アドレスは accounts.google.com', 'ふだんはアカウントを選ぶだけ'] },
-    { x: 454, cls: 'gm-ng', tag: '×', t: '偽物', ss: ['アプリの画面の中に入力欄が出る', 'アドレスが別（社内の画面のまま）', '社内のシステムはパスワードを聞かない'] },
-  ];
-  cards.forEach(c => {
-    svg.append(gEl('rect', { x: c.x, y: 40, width: 412, height: 120, rx: 14, class: 'gm-r ' + c.cls }));
-    svg.append(gEl('circle', { cx: c.x + 36, cy: 70, r: 17, class: 'gm-badge ' + c.cls }));
-    svg.append(gText(c.x + 36, 77, c.tag, 'gm-tag'));
-    svg.append(gText(c.x + 64, 77, c.t, 'gm-t gm-left'));
-    c.ss.forEach((s, i) => svg.append(gText(c.x + 24, 104 + i * 20, '・' + s, 'gm-s gm-left')));
+// 左右2枚のカード（印・題・3行）と下の2行
+function guideLoginSvg(F) {
+  const svg = gEl('svg', { viewBox: '0 0 880 230', class: 'gd-map gd-login', role: 'img', 'aria-label': F.label });
+  svg.append(gText(14, 22, F.h, 'gm-h'));
+  const place = [{ x: 14, cls: 'gm-ok' }, { x: 454, cls: 'gm-ng' }];
+  F.cards.forEach((c, k) => {
+    const { x, cls } = place[k];
+    svg.append(gEl('rect', { x, y: 40, width: 412, height: 120, rx: 14, class: 'gm-r ' + cls }));
+    svg.append(gEl('circle', { cx: x + 36, cy: 70, r: 17, class: 'gm-badge ' + cls }));
+    svg.append(gText(x + 36, 77, c.tag, 'gm-tag'));
+    svg.append(gText(x + 64, 77, c.t, 'gm-t gm-left'));
+    c.ss.forEach((s, i) => svg.append(gText(x + 24, 104 + i * 20, '・' + s, 'gm-s gm-left')));
   });
-  svg.append(gText(14, 190, '2段階認証（いちばん強いのはパスキー）を入れると、パスワードが漏れても他人は入れない', 'gm-t3 gm-left'));
-  svg.append(gText(14, 212, 'パスワードやワンタイムの番号を、AIエージェントに渡さない。押すのは人', 'gm-s gm-left'));
+  svg.append(gText(14, 190, F.f1, 'gm-t3 gm-left'));
+  svg.append(gText(14, 212, F.f2, 'gm-s gm-left'));
   return svg;
 }
 
-// 16章 困ったとき＝止める→戻す→伝える→直す→残す
-function guideRecoverSvg() {
-  const steps = [
-    { t: '止める', s: 'これ以上配らない' },
-    { t: '戻す', s: '直前の版に' },
-    { t: '伝える', s: '誰が・いつ・何を' },
-    { t: '直す', s: '原因が分かってから' },
-    { t: '残す', s: '記録に1行' },
-  ];
-  const svg = gEl('svg', { viewBox: '0 0 880 170', class: 'gd-map gd-recover', role: 'img', 'aria-label': '壊れたときの順番' });
+// 横に5つの箱（1つめだけ赤）と下の1行
+function guideRecoverSvg(F) {
+  const steps = F.steps;
+  const svg = gEl('svg', { viewBox: '0 0 880 170', class: 'gd-map gd-recover', role: 'img', 'aria-label': F.label });
   const ar = gArrowFlow(svg, 'gmk-rec');
-  svg.append(gText(14, 22, '壊れたと思ったら、この順。原因探しは後', 'gm-h'));
+  svg.append(gText(14, 22, F.h, 'gm-h'));
   const w = 152, h = 70, y = 44;
   steps.forEach((st, i) => {
     const x = 14 + i * (w + 22);
@@ -1740,298 +1704,263 @@ function guideRecoverSvg() {
     svg.append(gText(x + w / 2, y + 54, st.s, 'gm-s'));
     if (i < steps.length - 1) svg.append(gEl('line', { x1: x + w + 3, y1: y + h / 2, x2: x + w + 18, y2: y + h / 2, class: 'gm-flow', 'marker-end': ar }));
   });
-  svg.append(gText(14, 148, 'すぐ相談 ─ 鍵が漏れたかも／身に覚えのない更新がある／偽の画面にパスワードを入れた', 'gm-t3 gm-left'));
+  svg.append(gText(14, 148, F.foot, 'gm-t3 gm-left'));
   return svg;
 }
 
-// 03章 地力＝3つの重なり。重なった所＝判定できる＝AIの間違いを指摘できる
+// 3つの輪の重なり（左）と、番号つきの説明3つ（右）
 // 🔴 円の中に置く文字（各輪の名前・中心の言葉）と、円の外に置く文字（題・右の説明・下の注記）を分ける。
 //    円の外の文字は、円の外接枠に入らない位置だけに置く（2026-09-21 PO「説明や表題と被らない」）
-function guideJirikiSvg() {
+function guideJirikiSvg(F) {
   const W = 880, H = 470;
-  const svg = gEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'gd-map gd-jiriki', role: 'img', 'aria-label': '地力の3つの輪。重なりが、AIの間違いを指摘できる状態' });
-  svg.append(gText(14, 26, '3つが重なったところ ＝ 判定できる ＝ AIの間違いを指摘できる', 'gm-h gm-left'));
+  const svg = gEl('svg', { viewBox: `0 0 ${W} ${H}`, class: 'gd-map gd-jiriki', role: 'img', 'aria-label': F.label });
+  svg.append(gText(14, 26, F.h, 'gm-h gm-left'));
 
   // 輪は大きく。外接枠: x 40〜436・y 58〜434（題 y≦32、注記 y≧452 と交わらない）
   const cx = 238, cy = 250, r = 122;
   const circles = [
-    { x: cx, y: cy - 70, cls: 'gm-c1', lobe: '① 知る', lx: cx, ly: cy - 70 - 66 },
-    { x: cx - 80, y: cy + 46, cls: 'gm-c2', lobe: '② 読める', lx: cx - 80 - 58, ly: cy + 46 + 62 },
-    { x: cx + 80, y: cy + 46, cls: 'gm-c3', lobe: '③ 決められる', lx: cx + 80 + 58, ly: cy + 46 + 62 },
+    { x: cx, y: cy - 70, cls: 'gm-c1', lx: cx, ly: cy - 70 - 66 },
+    { x: cx - 80, y: cy + 46, cls: 'gm-c2', lx: cx - 80 - 58, ly: cy + 46 + 62 },
+    { x: cx + 80, y: cy + 46, cls: 'gm-c3', lx: cx + 80 + 58, ly: cy + 46 + 62 },
   ];
   circles.forEach(c => svg.append(gEl('circle', { cx: c.x, cy: c.y, r, class: 'gm-ring ' + c.cls })));
-  circles.forEach(c => svg.append(gText(c.lx, c.ly, c.lobe, 'gm-lobe')));
+  circles.forEach((c, i) => svg.append(gText(c.lx, c.ly, F.lobes[i], 'gm-lobe')));
 
   // 中心＝3つの円の重心。白い札の上に言葉を置き、輪の色に埋もれないようにする
   const gx = (circles[0].x + circles[1].x + circles[2].x) / 3;
   const gy = (circles[0].y + circles[1].y + circles[2].y) / 3;
   svg.append(gEl('rect', { x: gx - 86, y: gy - 30, width: 172, height: 60, rx: 12, class: 'gm-core' }));
-  svg.append(gText(gx, gy - 6, '判定できる', 'gm-core-t'));
-  svg.append(gText(gx, gy + 17, '間違いを指摘できる', 'gm-core-s'));
+  svg.append(gText(gx, gy - 6, F.core, 'gm-core-t'));
+  svg.append(gText(gx, gy + 17, F.coreSub, 'gm-core-s'));
 
   // 右の説明（円の外接枠 x≦436 より右、x≧470 に置く）
-  const notes = [
-    { cls: 'gm-b1', t: '① AIを正しく知る', s: '次の言葉を予測する計算機。鵜呑みにしない' },
-    { cls: 'gm-b2', t: '② 読んで理解する', s: '出てきたものを、自分の言葉で言い直せる' },
-    { cls: 'gm-b3', t: '③ 自分で決める', s: '手綱を離さない。正しいか・最良かで止まれる' },
-  ];
-  notes.forEach((n, i) => {
+  const badge = ['gm-b1', 'gm-b2', 'gm-b3'];
+  F.notes.forEach((n, i) => {
     const y = 96 + i * 104;
     svg.append(gEl('rect', { x: 470, y, width: 396, height: 80, rx: 14, class: 'gm-r' }));
-    svg.append(gEl('circle', { cx: 498, cy: y + 40, r: 16, class: 'gm-badge ' + n.cls }));
+    svg.append(gEl('circle', { cx: 498, cy: y + 40, r: 16, class: 'gm-badge ' + badge[i % 3] }));
     svg.append(gText(498, y + 46, String(i + 1), 'gm-tag'));
     svg.append(gText(526, y + 34, n.t, 'gm-t2 gm-left'));
     svg.append(gText(526, y + 58, n.s, 'gm-s gm-left'));
   });
 
   // 下の注記（外接枠の下 y≧452）
-  svg.append(gText(14, 458, '1つでも欠けると、その分だけ「気づけない間違い」が、そのまま成果物に乗る', 'gm-s gm-left'));
+  svg.append(gText(14, 458, F.foot, 'gm-s gm-left'));
   return svg;
 }
 
-// 03章 地力の磨き方＝同じ4段の問答を繰り返すほど、次の問いが一段深くなる
-// 2026-09-22 PO「地力の説明に、磨き方も併記するほうが自然」。参考は note の図（聞く→答える→理解して更新する→次の問い、
-// を3周ぶん）。文字が多いので、ここでは輪を1回だけ描き、下に「問いが深くなる例」を3つ並べて端的にする
-function guideJirikiLoopSvg() {
-  const svg = gEl('svg', { viewBox: '0 0 880 312', class: 'gd-map gd-jiriki-loop', role: 'img', 'aria-label': '地力の磨き方。AIとの問答を繰り返すほど、次の問いが一段深くなる' });
+// 横に4つの箱をつなぎ、下を回って1つめへ戻す輪。その下に例の札3つ
+// 文字が多いので、輪は1回だけ描き、下に札を3つ並べて端的にする（2026-09-22 PO）
+function guideJirikiLoopSvg(F) {
+  const svg = gEl('svg', { viewBox: '0 0 880 312', class: 'gd-map gd-jiriki-loop', role: 'img', 'aria-label': F.label });
   const ar = gArrowFlow(svg, 'gmk-loop');
-  svg.append(gText(14, 22, '地力の磨き方 ─ 同じ問答を、AIと繰り返すほど上がる', 'gm-h'));
+  svg.append(gText(14, 22, F.h, 'gm-h'));
 
-  const steps = [
-    { n: '1', t: '聞く', s: '分からなければ、そのまま聞く' },
-    { n: '2', t: '答えが返る', s: 'AIが読んで、答える' },
-    { n: '3', t: '自分の言葉にする', s: '言い直せるか確かめる' },
-    { n: '4', t: '一段深く問う', s: '「なぜ？」「この条件だと？」' },
-  ];
+  const steps = F.steps;
   const w = 195, h = 92, y = 44;
   steps.forEach((st, i) => {
     const x = 14 + i * (w + 18);
     svg.append(gEl('rect', { x, y, width: w, height: h, rx: 12, class: 'gm-r' }));
     svg.append(gEl('circle', { cx: x + 24, cy: y + 28, r: 13, class: 'gm-badge gm-b' + (i % 3 + 1) }));
-    svg.append(gText(x + 24, y + 33, st.n, 'gm-tag'));
+    svg.append(gText(x + 24, y + 33, String(i + 1), 'gm-tag'));
     svg.append(gText(x + 46, y + 33, st.t, 'gm-t2 gm-left'));
     svg.append(gText(x + 16, y + 58, st.s, 'gm-s gm-left'));
-    if (i < 3) svg.append(gEl('line', { x1: x + w + 2, y1: y + h / 2, x2: x + w + 16, y2: y + h / 2, class: 'gm-flow', 'marker-end': ar }));
+    if (i < steps.length - 1) svg.append(gEl('line', { x1: x + w + 2, y1: y + h / 2, x2: x + w + 16, y2: y + h / 2, class: 'gm-flow', 'marker-end': ar }));
   });
-  // ④ から ① へ戻る（下を回って輪にする）
-  const x1c = 14 + w / 2, x4c = 14 + 3 * (w + 18) + w / 2, ay = y + h + 26;
+  // 最後の箱から1つめへ戻る（下を回って輪にする）
+  const x1c = 14 + w / 2, x4c = 14 + (steps.length - 1) * (w + 18) + w / 2, ay = y + h + 26;
   svg.append(gEl('path', { d: `M ${x4c} ${y + h} L ${x4c} ${ay} L ${x1c} ${ay} L ${x1c} ${y + h + 4}`, class: 'gm-flow', 'marker-end': ar }));
-  svg.append(gText((x1c + x4c) / 2, ay + 14, 'くり返す', 'gm-s'));
+  svg.append(gText((x1c + x4c) / 2, ay + 14, F.again, 'gm-s'));
 
-  svg.append(gText(14, 200, 'くり返すごとに、問いが一段深くなる（例）', 'gm-t3 gm-left'));
-  const chips = [
-    { n: '1周目', q: 'これは、どういうこと？' },
-    { n: '2周目', q: 'なぜ、そうなる？' },
-    { n: '3周目', q: 'この条件だと、どこが変わる？' },
-  ];
+  svg.append(gText(14, 200, F.h2, 'gm-t3 gm-left'));
+  const chips = F.chips;
   const cw = 266, cy = 214, ch = 54;
   chips.forEach((c, i) => {
     const x = 14 + i * (cw + 21);
     svg.append(gEl('rect', { x, y: cy, width: cw, height: ch, rx: 12, class: 'gm-r' }));
     svg.append(gText(x + 14, cy + 21, c.n, 'gm-t3 gm-left'));
     svg.append(gText(x + 14, cy + 42, `「${c.q}」`, 'gm-t2 gm-left'));
-    if (i < 2) svg.append(gEl('line', { x1: x + cw + 2, y1: cy + ch / 2, x2: x + cw + 19, y2: cy + ch / 2, class: 'gm-flow', 'marker-end': ar }));
+    if (i < chips.length - 1) svg.append(gEl('line', { x1: x + cw + 2, y1: cy + ch / 2, x2: x + cw + 19, y2: cy + ch / 2, class: 'gm-flow', 'marker-end': ar }));
   });
-  svg.append(gText(14, 290, '鍛える相棒も、AI自身です。聞けば聞くほど、次の問いが鋭くなります。', 'gm-s gm-left'));
+  svg.append(gText(14, 290, F.foot, 'gm-s gm-left'));
   return svg;
 }
 
-// 07章 囲う＝読む→書く→実行。実行の前に人が立つ
-function guideHarnessSvg() {
-  const svg = gEl('svg', { viewBox: '0 0 880 250', class: 'gd-map gd-harness', role: 'img', 'aria-label': '触ってよい範囲と、止まって聞く線' });
+// 横に3つの箱（3つめだけ赤）と、3つめの手前の縦の線
+function guideHarnessSvg(F) {
+  const svg = gEl('svg', { viewBox: '0 0 880 250', class: 'gd-map gd-harness', role: 'img', 'aria-label': F.label });
   const arH = gArrowFlow(svg, 'gmk3');
-  svg.append(gText(14, 22, '触ってよい範囲は、狭い方から広げる。外に出る操作の前で必ず止まる', 'gm-h'));
-  const steps = [
-    { t: '読む', s: '見るだけ。まずここから', cls: 'gm-ok' },
-    { t: '書く', s: '下書き・作業用の場所に', cls: 'gm-ok' },
-    { t: '実行', s: '送信・公開・削除・支払い', cls: 'gm-ng' },
-  ];
+  svg.append(gText(14, 22, F.h, 'gm-h'));
+  const steps = F.steps;
   const w = 210, h = 92, y = 52;
   steps.forEach((st, i) => {
     const x = 14 + i * (w + 56);
-    svg.append(gEl('rect', { x, y, width: w, height: h, rx: 14, class: 'gm-r ' + st.cls }));
+    svg.append(gEl('rect', { x, y, width: w, height: h, rx: 14, class: 'gm-r ' + (i === steps.length - 1 ? 'gm-ng' : 'gm-ok') }));
     svg.append(gText(x + w / 2, y + 40, st.t, 'gm-t'));
     svg.append(gText(x + w / 2, y + 64, st.s, 'gm-s'));
-    if (i < 2) svg.append(gEl('line', { x1: x + w + 8, y1: y + h / 2, x2: x + w + 44, y2: y + h / 2, class: 'gm-flow', 'marker-end': arH }));
+    if (i < steps.length - 1) svg.append(gEl('line', { x1: x + w + 8, y1: y + h / 2, x2: x + w + 44, y2: y + h / 2, class: 'gm-flow', 'marker-end': arH }));
   });
-  // 実行の手前に「人が押す」線
+  // 3つめの箱の手前の縦の線
   const gx = 14 + 2 * (w + 56) - 28;
   svg.append(gEl('line', { x1: gx, y1: y - 12, x2: gx, y2: y + h + 34, class: 'gm-gate' }));
-  svg.append(gText(gx, y + h + 52, 'ここで必ず止まる', 'gm-t3'));
-  svg.append(gText(gx, y + h + 70, '押すのは人', 'gm-s'));
-  svg.append(gText(14, y + h + 52, 'AIに任せてよい範囲', 'gm-s gm-left'));
+  svg.append(gText(gx, y + h + 52, F.gate, 'gm-t3'));
+  svg.append(gText(gx, y + h + 70, F.gateSub, 'gm-s'));
+  svg.append(gText(14, y + h + 52, F.span, 'gm-s gm-left'));
   svg.append(gEl('line', { x1: 14, y1: y + h + 20, x2: gx - 10, y2: y + h + 20, class: 'gm-l gm-span' }));
   return svg;
 }
 
-// 10章「完璧に見える」ときほど、止まる＝確かめられる度合いと、完璧に見える度合いは逆に動く
+// 上がる線と下がる線（交差）と、下に左右2つの箱
 // 参考にした図は文字が多かったので、線と2つの箱だけに絞って端的にする（2026-09-22 PO）
-function guideSeeCheckSvg() {
-  const svg = gEl('svg', { viewBox: '0 0 880 334', class: 'gd-map gd-seecheck', role: 'img', 'aria-label': '確かめられる度合いと、完璧に見える度合いは逆に動く' });
-  svg.append(gText(14, 22, '確かめられる度合いと、完璧に見える度合いは、逆に動く', 'gm-h'));
+function guideSeeCheckSvg(F) {
+  const svg = gEl('svg', { viewBox: '0 0 880 334', class: 'gd-map gd-seecheck', role: 'img', 'aria-label': F.label });
+  svg.append(gText(14, 22, F.h, 'gm-h'));
 
   const xL = 96, xM = 418, xR = 740, yTop = 58, yMid = 104, yBot = 150;
   svg.append(gEl('line', { x1: xL, y1: 40, x2: xL, y2: 176, class: 'gm-zero' }));
   svg.append(gEl('polyline', { points: `${xL},${yBot} ${xM},${yMid} ${xR},${yTop}`, class: 'gm-line-rise' }));
   svg.append(gEl('polyline', { points: `${xL},${yTop} ${xM},${yMid} ${xR},${yBot}`, class: 'gm-line-fall' }));
-  svg.append(gText(xR + 10, yTop, '確かめられる度合い', 'gm-s gm-left gm-c1'));
-  svg.append(gText(xR + 10, yBot, '完璧に見える度合い', 'gm-s gm-left gm-c3'));
-  svg.append(gText(xL, 192, '← 自分が詳しくないこと', 'gm-s gm-left'));
-  svg.append(gText(xR, 192, '自分が詳しいこと →', 'gm-s gm-right'));
+  svg.append(gText(xR + 10, yTop, F.rise, 'gm-s gm-left gm-c1'));
+  svg.append(gText(xR + 10, yBot, F.fall, 'gm-s gm-left gm-c3'));
+  svg.append(gText(xL, 192, F.left, 'gm-s gm-left'));
+  svg.append(gText(xR, 192, F.right, 'gm-s gm-right'));
 
-  // 🔴 左（出口Aで外に当てる）は終わりではない。くり返し問えば地力が上がり、やがて右（出口B）に近づく（2026-09-22 PO 補足）
-  const boxes = [
-    { x: 14, cls: 'gm-ng', t: '自分が詳しくないこと', s: '見えないから完璧に見える → 出口Aで外に当てる', s2: 'くり返し問えば、地力が上がりBに近づく' },
-    { x: 442, cls: 'gm-ok', t: '自分が詳しいこと', s: '甘いところが見える → 出口Bで自分が決めてよい' },
-  ];
-  boxes.forEach(b => {
-    svg.append(gEl('rect', { x: b.x, y: 204, width: 408, height: 92, rx: 14, class: 'gm-r ' + b.cls }));
-    svg.append(gText(b.x + 16, 230, b.t, 'gm-t2 gm-left'));
-    svg.append(gText(b.x + 16, 254, b.s, 'gm-s gm-left'));
-    if (b.s2) svg.append(gText(b.x + 16, 278, b.s2, 'gm-s gm-left gm-c1'));
+  const place = [{ x: 14, cls: 'gm-ng' }, { x: 442, cls: 'gm-ok' }];
+  F.boxes.forEach((b, i) => {
+    const { x, cls } = place[i];
+    svg.append(gEl('rect', { x, y: 204, width: 408, height: 92, rx: 14, class: 'gm-r ' + cls }));
+    svg.append(gText(x + 16, 230, b.t, 'gm-t2 gm-left'));
+    svg.append(gText(x + 16, 254, b.s, 'gm-s gm-left'));
+    if (b.s2) svg.append(gText(x + 16, 278, b.s2, 'gm-s gm-left gm-c1'));
   });
-  svg.append(gText(14, 314, '完璧に見えるのは、答えが良いからではなく、判じる物差しを自分が持っていないから。', 'gm-s gm-left'));
+  svg.append(gText(14, 314, F.foot, 'gm-s gm-left'));
   return svg;
 }
 
-// 06章 指示する＝渡す4つ（弱い指示→部下に渡す形）
-function guideOrderSvg() {
-  const svg = gEl('svg', { viewBox: '0 0 880 240', class: 'gd-map gd-order', role: 'img', 'aria-label': '指示に渡す4つ' });
-  svg.append(gText(14, 22, '指示に4つを渡すと、AIが勝手に埋める余地が減る', 'gm-h'));
-  const items = [
-    { t: '何のために', s: '目的' },
-    { t: '誰のために・どこで', s: '文脈' },
-    { t: 'してはいけないこと', s: '制約' },
-    { t: 'どうなったら終わりか', s: '完了の条件' },
-  ];
+// 横に4つの箱と、下の帯1本・1行
+function guideOrderSvg(F) {
+  const svg = gEl('svg', { viewBox: '0 0 880 240', class: 'gd-map gd-order', role: 'img', 'aria-label': F.label });
+  svg.append(gText(14, 22, F.h, 'gm-h'));
   const w = 196, h = 76, y = 46;
-  items.forEach((it, i) => {
+  F.items.forEach((it, i) => {
     const x = 14 + i * (w + 20);
     svg.append(gEl('rect', { x, y, width: w, height: h, rx: 12, class: 'gm-r gm-q' }));
     svg.append(gText(x + w / 2, y + 32, it.t, 'gm-t2'));
     svg.append(gText(x + w / 2, y + 54, it.s, 'gm-s'));
   });
   svg.append(gEl('rect', { x: 14, y: 146, width: 852, height: 46, rx: 10, class: 'gm-r' }));
-  svg.append(gText(440, y + 129, 'そして必ず1行 ─ 「分からなければ、埋めずに聞いて」', 'gm-t3'));
-  svg.append(gText(14, 216, '渡さないと、AIは「会社のこと・今日の事実・良い仕事の基準」を、もっともらしく埋める', 'gm-s gm-left'));
+  svg.append(gText(440, y + 129, F.must, 'gm-t3'));
+  svg.append(gText(14, 216, F.foot, 'gm-s gm-left'));
   return svg;
 }
 
-// 「足し算と掛け算」の図＝1年後に手元に残るもの（仮の数字でイメージを示す）
-// 数字は考え方を示すための仮置き。地力が一定（目安2.4）を下回ると、掛け算は赤字になる
-function guideGainSvg() {
-  const rows = [
-    { t: '地力 5 × 足し算', s: '調べる・要約する', v: 255, neg: false },
-    { t: '地力 5 × 掛け算', s: '仕組みにする', v: 2250, neg: false, why: '同じ地力でも、掛け算に変えると約9倍' },
-    { t: '地力 2 × 掛け算', s: '判定できないまま自動化', v: -240, neg: true, why: '掛け算のまま地力が落ちると、赤字になる' },
-    { t: '地力 8 × 掛け算', s: '判定できる人が仕組みにする', v: 6360, neg: false, why: '地力を上げれば、大きく伸びる' },
-  ];
-  // 🔴 前の行から何が変わって数字が動いたか（why）を、行ごとに1行で添える（2026-09-22 PO「上から順に、端的な解説を」）
+// 0 の線から左右に伸びる横棒（行ごとに題・説明・ひとこと）
+function guideGainSvg(F) {
+  const rows = F.rows;
   const W = 880, zero = 300, scale = 0.078, rowH = 74, top = 74;   // 文字を大きくした分、右端のラベルが収まるよう縮尺を少し詰める
-  const svg = gEl('svg', { viewBox: `0 0 ${W} ${top + rows.length * rowH + 50}`, class: 'gd-map gd-gain', role: 'img', 'aria-label': '1年後に手元に残るもの（仮の数字）' });
-  svg.append(gText(14, 22, '1年後に手元に残るもの（仮の数字でイメージ）', 'gm-h'));
-  // 🔴 この数字自体に意味は無い。関わり方（地力×足し算／掛け算）で結果がどれだけ変わるかを、差だけ見せるための仮の数字（2026-09-22 PO）
-  //    ゼロの線の「0」ラベル（x=zero, y=top-14）と縦に近いので、間を広く空ける（top を離す）
-  svg.append(gText(14, 38, '※ 数字そのものに意味はありません。関わり方でどれだけ差が出るかを見るための仮の数字です', 'gm-cap gm-left'));
+  const svg = gEl('svg', { viewBox: `0 0 ${W} ${top + rows.length * rowH + 50}`, class: 'gd-map gd-gain', role: 'img', 'aria-label': F.label });
+  svg.append(gText(14, 22, F.h, 'gm-h'));
+  // ゼロの線の「0」ラベル（x=zero, y=top-14）と縦に近いので、間を広く空ける（top を離す）
+  svg.append(gText(14, 38, F.cap, 'gm-cap gm-left'));
   // ゼロの線
   svg.append(gEl('line', { x1: zero, y1: top - 8, x2: zero, y2: top + rows.length * rowH - 6, class: 'gm-zero' }));
   svg.append(gText(zero, top - 14, '0', 'gm-s'));
   rows.forEach((r, i) => {
     const y = top + i * rowH;
+    const neg = r.v < 0;
     const w = Math.abs(r.v) * scale;
-    const x = r.neg ? zero - w : zero;
+    const x = neg ? zero - w : zero;
     svg.append(gText(14, y + 15, r.t, 'gm-t2 gm-left'));
     svg.append(gText(14, y + 35, r.s, 'gm-s gm-left'));
     if (r.why) svg.append(gText(14, y + 54, '→ ' + r.why, 'gm-cap gm-left'));
-    svg.append(gEl('rect', { x, y: y + 8, width: Math.max(w, 3), height: 26, rx: 6, class: 'gm-bar ' + (r.neg ? 'gm-bar-neg' : 'gm-bar-pos') }));
-    const lx = r.neg ? x - 8 : x + w + 8;
-    const lab = gText(lx, y + 26, (r.v > 0 ? '+' : '') + r.v.toLocaleString('ja-JP'), 'gm-t2 ' + (r.neg ? '' : 'gm-left'));
-    if (r.neg) lab.setAttribute('class', 'gm-t2 gm-right');
+    svg.append(gEl('rect', { x, y: y + 8, width: Math.max(w, 3), height: 26, rx: 6, class: 'gm-bar ' + (neg ? 'gm-bar-neg' : 'gm-bar-pos') }));
+    const lx = neg ? x - 8 : x + w + 8;
+    const lab = gText(lx, y + 26, (r.v > 0 ? '+' : '') + r.v.toLocaleString('ja-JP'), 'gm-t2 ' + (neg ? '' : 'gm-left'));
+    if (neg) lab.setAttribute('class', 'gm-t2 gm-right');
     svg.append(lab);
   });
   const yb = top + rows.length * rowH + 18;
-  svg.append(gText(14, yb, '地力が目安 2.4 を下回ると、掛け算は赤字になる（間違いも一緒に量産されるため）', 'gm-s gm-left'));
-  svg.append(gText(14, yb + 18, '足し算も、確かめずに通せばマイナスになる。掛け算は、それが毎日・全員ぶん続く', 'gm-s gm-left'));
+  svg.append(gText(14, yb, F.f1, 'gm-s gm-left'));
+  svg.append(gText(14, yb + 18, F.f2, 'gm-s gm-left'));
   return svg;
 }
 
-// 「このガイドの要点」の図＝仕事が返ってきた後の分かれ道（出口A/B/C）
-function guideExitSvg() {
-  const svg = gEl('svg', { viewBox: '0 0 880 250', class: 'gd-map gd-exit', role: 'img', 'aria-label': '受け取り方の分かれ道' });
+// 左の箱 → まん中の問いの箱 → 右に3つへ分かれる道（印つきの札）
+function guideExitSvg(F) {
+  const svg = gEl('svg', { viewBox: '0 0 880 250', class: 'gd-map gd-exit', role: 'img', 'aria-label': F.label });
   svg.append(gEl('defs', null, gEl('marker', { id: 'gmk2', viewBox: '0 0 10 10', refX: '9', refY: '5', markerWidth: '7', markerHeight: '7', orient: 'auto' },
     gEl('path', { d: 'M0,0 L10,5 L0,10 z', class: 'gm-ar' }))));
   const arE = gArrowFlow(svg, 'gmk2f');
   svg.append(gEl('rect', { x: 14, y: 94, width: 150, height: 64, rx: 10, class: 'gm-r' }));
-  svg.append(gText(89, 119, 'AIから', 'gm-t'));
-  svg.append(gText(89, 145, '仕事が返る', 'gm-t'));
+  svg.append(gText(89, 119, F.from[0], 'gm-t'));
+  svg.append(gText(89, 145, F.from[1], 'gm-t'));
   svg.append(gEl('rect', { x: 196, y: 84, width: 208, height: 82, rx: 14, class: 'gm-r gm-q' }));
-  svg.append(gText(300, 112, 'これが間違っていたら、', 'gm-t3'));
-  svg.append(gText(300, 134, '誰が気づく？', 'gm-t3'));
-  svg.append(gText(300, 152, '（10秒で決まる）', 'gm-s'));
+  svg.append(gText(300, 112, F.q[0], 'gm-t3'));
+  svg.append(gText(300, 134, F.q[1], 'gm-t3'));
+  svg.append(gText(300, 152, F.qs, 'gm-s'));
   svg.append(gEl('line', { x1: 168, y1: 125, x2: 192, y2: 125, class: 'gm-l', 'marker-end': 'url(#gmk2)' }));
-  const outs = [
-    { y: 14, tag: 'A', t: '確かめて使う', s: '出典・実物・動くかを見る', cls: 'gm-ok' },
-    { y: 96, tag: 'B', t: '自分で決める', s: '決めた理由を自分の言葉で言える', cls: 'gm-ok' },
-    { y: 178, tag: 'C', t: 'そのまま通す', s: '禁止。ここが依存の入口', cls: 'gm-ng' },
-  ];
-  const labels = ['「私が気づく」', '「私の責任」', '「誰も気づかない」'];
-  outs.forEach((o, i) => {
-    svg.append(gEl('path', { d: `M 404 125 C 446 125, 446 ${o.y + 29}, 482 ${o.y + 29}`, class: 'gm-flow', 'marker-end': arE }));
-    svg.append(gText(440, o.y + (i === 1 ? 20 : 22), labels[i], 'gm-s gm-lab'));
-    svg.append(gEl('rect', { x: 504, y: o.y, width: 362, height: 58, rx: 12, class: 'gm-r ' + o.cls }));
-    svg.append(gEl('circle', { cx: 504, cy: o.y + 29, r: 17, class: 'gm-badge ' + o.cls }));
-    svg.append(gText(504, o.y + 35, o.tag, 'gm-tag'));
-    svg.append(gText(534, o.y + 26, o.t, 'gm-t gm-left'));
-    svg.append(gText(534, o.y + 45, o.s, 'gm-s gm-left'));
+  const place = [{ y: 14, cls: 'gm-ok' }, { y: 96, cls: 'gm-ok' }, { y: 178, cls: 'gm-ng' }];
+  F.outs.forEach((o, i) => {
+    const { y, cls } = place[i];
+    svg.append(gEl('path', { d: `M 404 125 C 446 125, 446 ${y + 29}, 482 ${y + 29}`, class: 'gm-flow', 'marker-end': arE }));
+    svg.append(gText(440, y + (i === 1 ? 20 : 22), o.lab, 'gm-s gm-lab'));
+    svg.append(gEl('rect', { x: 504, y, width: 362, height: 58, rx: 12, class: 'gm-r ' + cls }));
+    svg.append(gEl('circle', { cx: 504, cy: y + 29, r: 17, class: 'gm-badge ' + cls }));
+    svg.append(gText(504, y + 35, o.tag, 'gm-tag'));
+    svg.append(gText(534, y + 26, o.t, 'gm-t gm-left'));
+    svg.append(gText(534, y + 45, o.s, 'gm-s gm-left'));
   });
   return svg;
 }
 
-// 04章 AIを入れると、仕事はどう変わるか＝手を動かす部分をAIが引き受け、空いた時間は判断へ回る（暇にはならない）
-function guideWorkShiftSvg() {
-  const svg = gEl('svg', { viewBox: '0 0 880 392', class: 'gd-map gd-workshift', role: 'img', 'aria-label': 'AIが手を動かす部分を引き受けると、判断の出番が増える。全員が使うのが目的ではない' });
+// 左の箱 → まん中の箱 → 右に2つへ分かれる道。下に左右2つの箱と1行
+function guideWorkShiftSvg(F) {
+  const svg = gEl('svg', { viewBox: '0 0 880 392', class: 'gd-map gd-workshift', role: 'img', 'aria-label': F.label });
   const ar = gArrow(svg, 'gmk-ws');
   const arWs = gArrowFlow(svg, 'gmk-ws-f');
-  svg.append(gText(14, 22, 'AIが手を動かす部分を引き受けると、判断の出番が増える', 'gm-h'));
+  svg.append(gText(14, 22, F.h, 'gm-h'));
 
   svg.append(gEl('rect', { x: 14, y: 92, width: 160, height: 62, rx: 12, class: 'gm-r' }));
-  svg.append(gText(94, 118, '手を動かす部分', 'gm-t'));
-  svg.append(gText(94, 140, '転記・集計・下調べ', 'gm-s'));
+  svg.append(gText(94, 118, F.hand[0], 'gm-t'));
+  svg.append(gText(94, 140, F.hand[1], 'gm-s'));
   svg.append(gEl('line', { x1: 178, y1: 123, x2: 206, y2: 123, class: 'gm-l', 'marker-end': ar }));
 
-  // 🔴 「暇になるとは限らない」ではなく言い切る：暇になった＝価値を生めていない証拠（2026-09-22 PO）。2行ぶん箱を広げる
+  // まん中の箱は4行ぶん（2行ぶん広げた・2026-09-22 PO）
   svg.append(gEl('rect', { x: 210, y: 76, width: 224, height: 118, rx: 14, class: 'gm-r gm-q' }));
-  svg.append(gText(322, 116, '空いた時間を、', 'gm-t3'));
-  svg.append(gText(322, 138, 'どう使うか', 'gm-t3'));
-  svg.append(gText(322, 160, '暇になるということは、', 'gm-s'));
-  svg.append(gText(322, 180, '価値が生まれていない証拠', 'gm-s'));
+  svg.append(gText(322, 116, F.mid[0], 'gm-t3'));
+  svg.append(gText(322, 138, F.mid[1], 'gm-t3'));
+  svg.append(gText(322, 160, F.mid[2], 'gm-s'));
+  svg.append(gText(322, 180, F.mid[3], 'gm-s'));
 
-  const outs = [
-    { y: 40, cls: 'gm-ok', t: '判断の出番が増える', s: '暇にはならない', s2: '検討は月1回 → 1日何回にも' },
-    { y: 170, cls: 'gm-ng', t: '判断まで手放す', s: '危ない合図', s2: '気づかない間違いが積もる' },
-  ];
-  // 🔴 矢印は箱を描いたあとに重ねる（先に矢印→後で箱を描くと、矢先が箱の裏に隠れる。16章と同じ教訓）
-  outs.forEach(o => {
-    svg.append(gEl('rect', { x: 596, y: o.y, width: 270, height: 84, rx: 14, class: 'gm-r ' + o.cls }));
-    svg.append(gEl('path', { d: `M 434 135 C 500 135, 500 ${o.y + 42}, 596 ${o.y + 42}`, class: 'gm-flow', 'marker-end': arWs }));
-    svg.append(gText(596 + 16, o.y + 28, o.t, 'gm-t2 gm-left'));
-    svg.append(gText(596 + 16, o.y + 48, o.s, 'gm-s gm-left'));
-    svg.append(gText(596 + 16, o.y + 66, o.s2, 'gm-s gm-left'));
+  const place = [{ y: 40, cls: 'gm-ok' }, { y: 170, cls: 'gm-ng' }];
+  // 🔴 矢印は箱を描いたあとに重ねる（先に矢印→後で箱を描くと、矢先が箱の裏に隠れる。階段の図と同じ教訓）
+  F.outs.forEach((o, i) => {
+    const { y, cls } = place[i];
+    svg.append(gEl('rect', { x: 596, y, width: 270, height: 84, rx: 14, class: 'gm-r ' + cls }));
+    svg.append(gEl('path', { d: `M 434 135 C 500 135, 500 ${y + 42}, 596 ${y + 42}`, class: 'gm-flow', 'marker-end': arWs }));
+    svg.append(gText(596 + 16, y + 28, o.t, 'gm-t2 gm-left'));
+    svg.append(gText(596 + 16, y + 48, o.s, 'gm-s gm-left'));
+    svg.append(gText(596 + 16, y + 66, o.s2, 'gm-s gm-left'));
   });
 
-  svg.append(gText(14, 278, '全員が使うことが目的ではありません', 'gm-t3 gm-left'));
-  const who = [
-    { x: 14, w: 280, t: '使う人（一部）', s: '各部署1名ほど。仕組みを作る側' },
-    { x: 310, w: 556, t: '仕組み経由で受け取る大半の人', s: '社内の仕組みに入ったAIの恩恵を、意識せずに受け取る' },
-  ];
-  who.forEach(b => {
-    svg.append(gEl('rect', { x: b.x, y: 292, width: b.w, height: 64, rx: 14, class: 'gm-r' }));
-    svg.append(gText(b.x + 16, 318, b.t, 'gm-t2 gm-left'));
-    svg.append(gText(b.x + 16, 340, b.s, 'gm-s gm-left'));
+  svg.append(gText(14, 278, F.h2, 'gm-t3 gm-left'));
+  const place2 = [{ x: 14, w: 280 }, { x: 310, w: 556 }];
+  F.who.forEach((b, i) => {
+    const { x, w } = place2[i];
+    svg.append(gEl('rect', { x, y: 292, width: w, height: 64, rx: 14, class: 'gm-r' }));
+    svg.append(gText(x + 16, 318, b.t, 'gm-t2 gm-left'));
+    svg.append(gText(x + 16, 340, b.s, 'gm-s gm-left'));
   });
-  svg.append(gText(14, 376, '見るのは、業務の足りないところが埋まったか、です。使う人の数では見ません。', 'gm-s gm-left'));
+  svg.append(gText(14, 376, F.foot, 'gm-s gm-left'));
   return svg;
 }
+
+// 図の名前（guide_figs.json の fig）→ 描く関数。章との対応（題の一部）は中身が持つ
+const GUIDE_FIG_MAKERS = {
+  gain: guideGainSvg, jiriki: guideJirikiSvg, workShift: guideWorkShiftSvg, seeCheck: guideSeeCheckSvg,
+  order: guideOrderSvg, harness: guideHarnessSvg, jirikiLoop: guideJirikiLoopSvg, stage: guideStageSvg,
+  steps: guideStepsSvg, login: guideLoginSvg, recover: guideRecoverSvg,
+};
 
 // ---------- AIエージェント利用ガイド ----------
 const guideMemo = { top: null, hops: [] };   // ガイドを離れたときの位置と戻り道（戻ってきたら元に戻す）
@@ -2048,26 +1977,16 @@ function viewGuide(anchor) {
     ]));
 
   const pick = id => hopTo(id);   // 図の中の章の箱を押したとき（hopTo は下で作る。押された時点では出来ている）
-  // 章の図は画面側で描く（原本は本文だけを持つ）。題名で対応づける
-  const CH_FIG = [
-    { kw: '足し算と掛け算', make: guideGainSvg },
-    { kw: '地力とは何か', make: guideJirikiSvg },
-    { kw: 'AIを入れると、仕事はどう変わるか', make: guideWorkShiftSvg },
-    { kw: '完璧に見える', make: guideSeeCheckSvg },
-    { kw: '指示する ─ 部下に渡す4つ', make: guideOrderSvg },
-    { kw: '囲う', make: guideHarnessSvg },
-    { kw: '育てる ─ 上がるのは', make: guideJirikiLoopSvg },
-    { kw: '仕組みに組み込むとき', make: guideStageSvg },
-    { kw: '実装の標準手順', make: guideStepsSvg },
-    { kw: 'ログインと本人確認', make: guideLoginSvg },
-    { kw: '困ったとき', make: guideRecoverSvg },
-  ];
+  // 章の図は画面側で形だけを描き、字は中身（G.figs）から入れる。章との対応（題の一部 → 図の名前）も中身が持つ
+  const FG = G.figs || {};
+  const figOf = name => (GUIDE_FIG_MAKERS[name] && FG[name]) ? GUIDE_FIG_MAKERS[name](FG[name]) : null;
   const secs = chapters.map(c => {
     const body = el('div', { class: 'gd-body' });
     body.innerHTML = c.html;               // 作成時に無害化済みの HTML だけがここに来る
-    const fig = CH_FIG.find(f => c.title.includes(f.kw));
-    // 1章に図が複数のときは makes（配列）、1つだけなら make のまま（2026-09-22: 地力の章に2枚目を追加）
-    const figNodes = fig ? (fig.makes || [fig.make]).map(m => guideFig(m(), pick)) : [];
+    // 章に合う最初の1行の図を出す（前と同じ: 題に含まれる一部が先に当たった行）
+    const hit = (FG.chapters || []).find(f => c.title.includes(f.kw));
+    const svg = hit ? figOf(hit.fig) : null;
+    const figNodes = svg ? [guideFig(svg, pick)] : [];
     return el('section', { class: 'gd-sec', id: 'gd-' + c.id },
       el('h2', { class: 'gd-h2' }, el('span', { class: 'gd-n', text: c.no }), el('span', { text: c.title })),
       c.lead ? el('p', { class: 'gd-lead', text: c.lead }) : null,
@@ -2076,16 +1995,16 @@ function viewGuide(anchor) {
       el('a', { class: 'gd-top', href: '#/guide', text: '↑ もくじへ' }));
   });
 
-  const mapBox = el('div', { class: 'gd-mapbox' },
-    el('span', { class: 'gd-intro-h', text: 'このガイドの全体地図' }),
-    guideFig(guideMapSvg(chapters), pick),
-    el('p', { class: 'gd-note', text: '図の箱を押すと、その章へ飛びます。' }));
+  const mapBox = FG.map ? el('div', { class: 'gd-mapbox' },
+    el('span', { class: 'gd-intro-h', text: FG.map.head }),
+    guideFig(guideMapSvg(chapters, FG.map), pick),
+    el('p', { class: 'gd-note', text: FG.map.note })) : null;
 
   const main = el('div', { class: 'gd-main' },
     mapBox,
     el('div', { class: 'gd-intro' },
       el('span', { class: 'gd-intro-h', text: G.intro.head }),
-      // 冒頭の一言: AI もこの辞書を読み込んでいる旨（2026-09-22 PO）。原本にあるときだけ出す（無ければ黙って省く）
+      // 冒頭の一言（2026-09-22 PO）。原本にあるときだけ出す（無ければ黙って省く）
       G.intro.note ? el('p', { class: 'gd-note gd-intro-note', text: G.intro.note }) : null,
       // 要点は1枚ずつのカードで見せる（箇条書きだと重さが伝わらない・2026-09-21 PO）。
       // 見出し＝最初の一文、その後ろを補足に回す。原本の文をそのまま使うので、章が増えても崩れない
@@ -2098,8 +2017,8 @@ function viewGuide(anchor) {
         if (rest.trim()) { const d = el('p', { class: 'gd-card-d' }); d.innerHTML = rest; kids.push(d); }
         return el('div', { class: 'gd-card' }, ...kids);
       })),
-      guideFig(guideExitSvg(), pick),
-      el('p', { class: 'gd-note', text: '受け取り方は、この1つの問いで決まります。A と B は使ってよい。C は止めます。' })),
+      FG.exit ? guideFig(guideExitSvg(FG.exit), pick) : null,
+      FG.exit ? el('p', { class: 'gd-note', text: FG.exit.note }) : null),
     ...secs,
     el('div', { class: 'gd-contact' },
       el('span', { class: 'gd-intro-h', text: G.contact.head }),
@@ -2134,12 +2053,21 @@ function viewGuide(anchor) {
   let tick = 0;
   const onScroll = () => { if (tick) return; tick = setTimeout(() => { tick = 0; mark(); }, 60); };
   page.addEventListener('scroll', onScroll, { passive: true });
-  addEventListener('resize', onScroll);
+  // 表の見出しの行は、面の上の端（狭い画面では、上に留まるもくじのチップ列のすぐ下）に残す（ui_design_principles 原則4）
+  const thTop = () => {
+    const pad = parseFloat(getComputedStyle(page).paddingTop) || 0;
+    const chips = getComputedStyle(toc).display === 'flex' ? toc.offsetHeight : 0;
+    page.style.setProperty('--gd-th-top', (chips - pad) + 'px');
+  };
+  const onResize = () => { thTop(); onScroll(); };
+  addEventListener('resize', onResize);
 
   // 飛んだら戻れる（ナレッジ principles_html_document_layout §3。2026-09-21 PO「ガイド内に一つ前に戻るが無い」）
   //   もくじ・全体地図の箱・「もくじへ」・本文の章リンクで飛ぶ前の位置を積み、左上のボタンで1つずつ戻す。
   //   積んだ位置が無くなったら、前の画面（無ければ辞書）へ戻る。行き先はボタンの文字で示す
   const back = el('button', { type: 'button', class: 'fp-back' });
+  // ガイドのいちばん上へ（上の帯に、戻ると並べて固定。2026-11-18 PO「一つ戻る、TOPへ　などはヘッダと同じように固定」）
+  const topBtn = el('button', { type: 'button', class: 'fp-back fp-top', text: '↑ TOP', title: 'ガイドのいちばん上へ（ひとつ前に戻るで、元の場所へ戻れます）' });
   const hops = [];
   const setBack = () => {
     back.textContent = hops.length ? '← ひとつ前に戻る' : (stack.length ? '← 前の画面へ戻る' : '← 辞書へ戻る');
@@ -2178,21 +2106,24 @@ function viewGuide(anchor) {
     if (hops.length) { scrollToY(hops.pop(), true); setBack(); return; }
     if (stack.length) backBtn.click(); else go('#/');
   });
+  topBtn.addEventListener('click', () => { if (page.scrollTop > 4) hop(0); });
   setBack();
 
   // 別の画面（辞書の項目など）から戻ってきたときは、離れたときの位置と戻り道を元に戻す
   const first = setTimeout(() => {
+    thTop();
     if (navIsBack && guideMemo.top != null) { page.scrollTop = guideMemo.top; hops.push(...guideMemo.hops); setBack(); mark(); }
     else if (anchor) jump(anchor, false);
     else mark();
   }, 0);
   viewCleanups.push(() => {
     guideMemo.top = page.scrollTop; guideMemo.hops = hops.slice();
-    clearTimeout(first); if (tick) clearTimeout(tick); removeEventListener('resize', onScroll);
+    clearTimeout(first); if (tick) clearTimeout(tick); removeEventListener('resize', onResize);
   });
   return [
     el('div', { class: 'fp-bar' },
       back,
+      topBtn,
       el('div', { class: 'fp-title' },
         el('b', { text: G.title }),
         el('span', { class: 'fp-hint', text: G.sub })),
